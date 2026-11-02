@@ -2,7 +2,8 @@
 chcp 1252
 title Windows System Check and Repair
 color 1F
-set "version=v1.8"
+set "version=v1.9"
+set "DEBUG_MODE=0"
 echo.
 echo Starting StarCheck %version%...
 echo.
@@ -10,9 +11,9 @@ echo Checking if running as administrator...
 echo.
 :: Check if running as administrator
 net session >nul 2>&1
-if %errorlevel% neq 0 (
+if errorlevel 1 (
     echo Requesting administrator permissions...
-    powershell -Command "Start-Process '%~f0' -Verb RunAs"
+	powershell -NoProfile -Command "Start-Process -FilePath '%~f0' -Verb RunAs"
     exit /b
 )
 
@@ -233,32 +234,11 @@ echo     VIRTUAL MEMORY CONFIGURATION
 echo ============================================
 setlocal enabledelayedexpansion
 set /a total=0
-
-REM Capture InitialSize value via WMIC, summing only strictly numeric lines
-for /f "skip=1 tokens=*" %%A in ('wmic path Win32_PageFileSetting get InitialSize') do (
-	set "_tmp=%%A"
-	echo !_tmp! | findstr /r "[0-9]" >nul
-	if not errorlevel 1 call :sum_if_number "%%A"
-)
-
-goto after_sum
-
-:sum_if_number
-set "value=%~1"
-REM Remove spaces and control characters
-set "value=!value: =!"
-REM Remove all non-numeric characters
-for /f "delims=0123456789" %%C in ("!value!") do set "value=!value:%%C=!"
-set "sum=!total!"
-set /a sum+=!value!
-set "total=!sum!"
-goto :eof
-
-:after_sum
+REM WMIC is deprecated in recent Windows versions; keep the same initial value as the Portuguese version.
 
 echo Initial virtual memory size: !total! MB
 
-set /a recommended=31003
+set /a recommended=32000
 echo Recommended virtual memory size: !recommended! MB
 
 set pathdir=%~dp0
@@ -282,8 +262,8 @@ if !total! GEQ !recommended! (
 	echo 2 - Try automatic adjustment on the default path.
 	set /p memoption=Enter the desired option number: 
 	set memoption=!memoption: =!
-	if /i !memoption! == 1 goto MEMO_MANUAL
-	if /i !memoption! == 2 goto MEMO_AUTO
+	if /i "!memoption!"=="1" goto MEMO_MANUAL
+	if /i "!memoption!"=="2" goto MEMO_AUTO
 	echo Invalid option. Showing manual instructions by default.
 	goto MEMO_MANUAL
 )
@@ -314,21 +294,121 @@ echo ---Available Drives---
 powershell -NoProfile -Command "Get-CimInstance Win32_LogicalDisk | Where-Object { $_.DriveType -eq 3 -and $_.Size -gt 0 -and $_.DeviceID -match '^[A-Z]:$' } | ForEach-Object { if ($_.FreeSpace -ne $null -and $_.Size -ne $null) { \"Drive: $($_.DeviceID) - Label: $($_.VolumeName) - Free: $([math]::Round($_.FreeSpace/1GB,1)) GB / Total: $([math]::Round($_.Size/1GB,1)) GB\" } } | Out-String -Stream | ? { $_.Trim() -ne '' }"
 echo ----------------------
 echo.
+set "drive="
 set /p drive=Enter the drive letter you want to use for the pagefile (e.g., D): 
-set drive=!drive:~0,1!
-set drive=!drive!:
-set "pagefile=!drive!\\pagefile.sys"
+if "!drive!"=="" (
+	echo No drive was entered.
+	goto MEMO_END
+)
+REM Safely remove spaces and slashes using delayed expansion
+set "drive=!drive: =!"
+set "drive=!drive:\=!"
+set "drive=!drive:/=!"
+
+for %%D in (A B C D E F G H I J K L M N O P Q R S T U V W X Y Z) do (
+	if /I "!drive!"=="%%D" set "drive=%%D:"
+	if /I "!drive!"=="%%D:" set "drive=%%D:"
+)
+
+if "%DEBUG_MODE%"=="1" (
+	echo [DEBUG] Selected drive = !drive!
+	pause
+)
+if not exist "!drive!" (
+	echo Invalid or unavailable drive: !drive!
+	goto MEMO_END
+)
+if "%DEBUG_MODE%"=="1" (
+	echo [DEBUG] About to calculate free space on !drive!
+)
+for /f %%G in ('powershell -NoProfile -Command "$d = Get-CimInstance Win32_LogicalDisk | Where-Object { $_.DeviceID -eq '!drive!' }; if ($d -and $d.FreeSpace) { [math]::Floor($d.FreeSpace / 1MB) } else { '0' }"') do set "freeMB=%%G"
+if "%DEBUG_MODE%"=="1" (
+	echo [DEBUG] Calculated freeMB = !freeMB!
+	pause
+)
+if not defined freeMB set "freeMB=0"
+set /a freeMB=!freeMB!+0
+set "finalSize=!recommended!"
+
+if "%DEBUG_MODE%"=="1" (
+	echo [DEBUG] --- Size validation ---
+	echo [DEBUG] freeMB = !freeMB!
+	echo [DEBUG] recommended = !recommended!
+	pause
+)
+
+if !freeMB! GEQ !recommended! (
+	echo Enough free space. Using !recommended! MB on drive !drive!.
+	goto APPLY_PAGEFILE
+)
+
+echo Drive !drive! has only !freeMB! MB free.
+echo The maximum available size is !freeMB! MB.
+echo Press ENTER to accept !freeMB! MB, or enter a smaller value.
+set "finalSize="
+
+:VALIDATE_SIZE
+if "%DEBUG_MODE%"=="1" (
+	echo [DEBUG] Before size prompt.
+	echo [DEBUG] freeMB = !freeMB!
+	echo [DEBUG] recommended = !recommended!
+	pause
+)
+if "!finalSize!"=="" set /p finalSize=Enter size in MB (maximum !freeMB!):
+if "!finalSize!"=="" set "finalSize=!freeMB!"
+if "%DEBUG_MODE%"=="1" (
+	echo [DEBUG] Entered size = !finalSize!
+	pause
+)
+echo(!finalSize! | findstr /r "^[0-9][0-9]*$" >nul
+if errorlevel 1 (
+	echo Invalid value. Enter digits only.
+	set "finalSize="
+	goto VALIDATE_SIZE
+)
+set /a enteredSize=!finalSize!+0
+if !enteredSize! LEQ 0 (
+	echo The value must be greater than zero.
+	set "finalSize="
+	goto VALIDATE_SIZE
+)
+if !enteredSize! GTR !freeMB! (
+	echo The entered value (!finalSize! MB) exceeds free space (!freeMB! MB).
+	set "finalSize="
+	goto VALIDATE_SIZE
+)
+echo Using !finalSize! MB on drive !drive!.
+
+:APPLY_PAGEFILE
 echo.
-echo Attempting to automatically set virtual memory to !recommended!MB on drive !drive!...
+echo Attempting to set virtual memory to !finalSize! MB on drive !drive!...
 set "pagefilePS=!drive!\pagefile.sys"
-powershell -NoProfile -Command "Set-ItemProperty -Path 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management' -Name 'PagingFiles' -Value ('!pagefilePS! !recommended! !recommended!'); Set-ItemProperty -Path 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management' -Name 'AutomaticManagedPagefile' -Value 0; Write-Host 'Configuration applied. Please restart your computer.'"
+if "%DEBUG_MODE%"=="1" (
+	echo [DEBUG] Drive: !drive!
+	echo [DEBUG] Size: !finalSize! MB
+	echo [DEBUG] Pagefile path: !pagefilePS!
+	pause
+)
+reg add "HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management" /v "PagingFiles" /t REG_MULTI_SZ /d "!pagefilePS! !finalSize! !finalSize!" /f
+if errorlevel 1 (
+	echo ERROR: Failed to write the pagefile setting to the Windows registry.
+	pause
+	goto MEMO_END
+)
+reg add "HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management" /v "AutomaticManagedPagefile" /t REG_DWORD /d 0 /f
+if errorlevel 1 (
+	echo ERROR: Failed to disable automatic pagefile management.
+	pause
+	goto MEMO_END
+)
 echo.
-echo Automatic adjustment completed (if no error above).
+echo Automatic adjustment completed.
 echo.
 echo ATTENTION: Save your work and close all running programs.
 echo The computer will automatically restart in 30 seconds to apply the virtual memory changes.
 echo Make sure to check if Resizable BAR is enabled on your system to improve game performance.
 echo If your processor is AMD x3D, ensure that AMD Smart Access Memory is enabled in the BIOS.
+echo Press any key to continue to the restart...
 pause
 shutdown /r /t 30
 goto MEMO_END
