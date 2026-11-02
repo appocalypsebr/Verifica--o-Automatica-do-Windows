@@ -17,13 +17,17 @@ if %errorlevel% neq 0 (
 )
 
 setlocal
-set "midipath=%~dp0bem-ti-vi.mp3"
-	if exist "%midipath%" (
-     echo Playing sound in background...
-	 start /B "" "%midipath%" >nul 2>&1
-	) else (
-     echo File not found: %midipath%
-	)
+if "%DEBUG_MODE%"=="1" (
+    echo [DEBUG] Sound disabled in debug mode.
+) else (
+    set "midipath=%~dp0bem-ti-vi.mp3"
+    if exist "%midipath%" (
+        echo Playing sound in background...
+        start /B "" "%midipath%" >nul 2>&1
+    ) else (
+        echo File not found: %midipath%
+    )
+)
 endlocal
 
 :MENU

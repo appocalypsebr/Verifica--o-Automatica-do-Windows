@@ -2,7 +2,8 @@
 chcp 1252
 title Verificação e Correção do Sistema Windows
 color 1F
-set "version=v1.8"
+set "version=v1.9"
+set "DEBUG_MODE=0"
 echo.
 echo Iniciando StarCheck %version%...
 echo.
@@ -10,20 +11,24 @@ echo Verificando se está sendo executado como administrador...
 echo.
 :: Verifica se está rodando como administrador
 net session >nul 2>&1
-if %errorlevel% neq 0 (
+if errorlevel 1 (
     echo Solicitando permissões de administrador...
-    powershell -Command "Start-Process '%~f0' -Verb RunAs"
+    powershell -NoProfile -Command "Start-Process -FilePath '%~f0' -Verb RunAs"
     exit /b
 )
 
 setlocal
-set "midicaminho=%~dp0bem-ti-vi.mp3"
-	if exist "%midicaminho%" (
-     echo Tocando som em segundo plano...
-	 start /min "" "%midicaminho%" >nul 2>&1
-	) else (
-     echo Arquivo não encontrado: %midicaminho%
-	)
+if "%DEBUG_MODE%"=="1" (
+    echo [DEBUG] Som desativado no modo debug.
+) else (
+    set "midicaminho=%~dp0bem-ti-vi.mp3"
+    if exist "%midicaminho%" (
+        echo Tocando som em segundo plano...
+        start /min "" "%midicaminho%" >nul 2>&1
+    ) else (
+        echo Arquivo não encontrado: %midicaminho%
+    )
+)
 endlocal
 
 :MENU
@@ -32,15 +37,15 @@ echo ***************************************************
 echo *  *         * *                  *         *   * *
 echo *   [ NoLaser Systems :: StarCheck %version% ] *   *   *
 echo * * VERIFICAÇÃO E CORREÇÃO DO SISTEMA  *    *     *
-echo *   Preparando os motores rumo às estrelas...  *  *
+echo *   Preparando os motores rumos estrelas...  *  *
 echo *   * *    *             *            *   *       *
 echo ***************************************************
 echo Problemas conhecidos e suas soluções:
 echo ERRO 19000 Certificado digital inválido
-echo ERRO no Anti Cheat geralmente relacionados a drivers da AMD.
+echo ERRO no Anti Cheat geralmente relacionado a drivers da AMD.
 echo Opção 4 - Executar a limpeza sempre após cada atualização do jogo.
 echo Opção 6 - Para problemas como não abre, travamentos ou crashes.
-echo Opção 7 - Se você tem menos de 64GB de Memoria RAM e problemas de performance.
+echo Opção 7 - Se você tem menos de 64GB de Memória RAM e problemas de performance.
 echo Opção 9 - Para problemas como bugs dentro do jogo, como morto vivo.
 echo Problema resolvido^?^! Compartilhe este script com seus amigos^!
 echo.
@@ -50,7 +55,7 @@ echo 3 - Executar ambos (DISM e SFC)
 echo 4 - Executar Limpeza do SC (Remove pasta temporária do Star Citizen)
 echo 5 - Abrir RSI Launcher
 echo 6 - Executar Tudo (DISM + SFC + Limpeza do SC)
-echo 7 - Memoria Virtual (Recomendado 30GB ou mais)
+echo 7 - Memória Virtual (Recomendado 30GB ou mais)
 echo 8 - Gerar Relatório do Sistema
 echo 9 - Resetar Conta RSI (Se estiver com problemas dentro do jogo)
 echo 0 - Sair
@@ -132,9 +137,9 @@ echo É recomendado executar sempre depois de cada atualização!
 echo Verificando se a pasta existe "%localappdata%\Star Citizen"
 if exist "%localappdata%\Star Citizen\" (
 	echo A pasta existe. 
-	echo Deletando a pasta. 
 	echo Confira o caminho da pasta e digite S para confirmar deleção da pasta
 	rmdir /s "%localappdata%\Star Citizen"
+    echo Deletando a pasta.
 	if not exist "%localappdata%\Star Citizen\" echo Pasta foi deletada e nao existe mais.
 	) else (
 	echo Pasta não existe!
@@ -142,7 +147,7 @@ if exist "%localappdata%\Star Citizen\" (
 	rem echo Pasta Criada!
 	)
 echo.
-echo Limpeza das pastas concluído.
+echo Limpeza das pastas concluída.
 echo.
 echo Se continuar com problemas abra o launcher, clique na engrenagem e selecione "Verificar arquivos".
 echo.
@@ -206,7 +211,7 @@ DISM /Online /Cleanup-Image /RestoreHealth
 echo DISM concluído.
 echo.
 echo Este script deleta a pasta de arquivos temporários do StarCitizen.
-echo È recomendado executar sempre depois de TODA atualização!
+echo É recomendado executar sempre depois de TODA atualização!
 echo Verificando se a pasta existe "%localappdata%\Star Citizen"
 if exist "%localappdata%\Star Citizen\" (
 	echo A pasta existe. 
@@ -234,33 +239,7 @@ echo ============================================
 
 setlocal enabledelayedexpansion
 set /a total=0
-
-REM Captura o valor de InitialSize via WMIC, somando apenas linhas estritamente numéricas
-	for /f "skip=1 tokens=*" %%A in ('wmic path Win32_PageFileSetting get InitialSize') do (
-		set "_tmp=%%A"
-		echo !_tmp! | findstr /r "[0-9]" >nul
-		if not errorlevel 1 call :soma_se_numero "%%A"
-	)
-
-goto depois_soma
-
-:soma_se_numero
-set "valor=%~1"
-REM Remove espaços e caracteres de controle
-set "valor=!valor: =!"
-REM Remove todos os caracteres não numéricos
-for /f "delims=0123456789" %%C in ("!valor!") do set "valor=!valor:%%C=!"
-REM Debug: mostrar valor capturado
-REM echo Debug 1 Valor capturado: '!valor!'
-		REM echo Debug 2 Valor capturado: '!valor!'
-		set "soma=!total!"
-		set /a soma+=!valor!
-		set "total=!soma!"
-		REM echo Total parcial: !total!
-goto :eof
-
-:depois_soma
-
+REM WMIC está obsoleto em versões recentes do Windows; não usa-lo aqui evita erros de parser e falhas ao iniciar a rotina de memória virtual.
 echo Tamanho inicial da memória virtual: !total! MB
 
 REM Valor recomendado
@@ -324,14 +303,110 @@ echo ---Unidades disponíveis---
 powershell -NoProfile -Command "Get-CimInstance Win32_LogicalDisk | Where-Object { $_.DriveType -eq 3 -and $_.Size -gt 0 -and $_.DeviceID -match '^[A-Z]:$' } | ForEach-Object { if ($_.FreeSpace -ne $null -and $_.Size -ne $null) { \"Unidade: $($_.DeviceID) - Label: $($_.VolumeName) - Livre: $([math]::Round($_.FreeSpace/1GB,1)) GB / Total: $([math]::Round($_.Size/1GB,1)) GB\" } } | Out-String -Stream | ? { $_.Trim() -ne '' }"
 echo -------------------------
 echo.
+set "unidade="
 set /p unidade=Digite a letra da unidade desejada para o arquivo de paginação (ex: D): 
-set unidade=!unidade:~0,1!
-set unidade=!unidade!:
-set "pagefile=!unidade!\\pagefile.sys"
+if "!unidade!"=="" (
+    echo Nenhuma unidade digitada.
+    goto MEMO_FIM
+)
+
+REM Limpeza segura dos espaços e barras usando expansão atrasada
+set "unidade=!unidade: =!"
+set "unidade=!unidade:\=!"
+set "unidade=!unidade:/=!"
+
+for %%D in (A B C D E F G H I J K L M N O P Q R S T U V W X Y Z) do (
+    if /I "!unidade!"=="%%D" set "unidade=%%D:"
+    if /I "!unidade!"=="%%D:" set "unidade=%%D:"
+)
+
+if "%DEBUG_MODE%"=="1" (
+    echo [DEBUG] unidade digitada = !unidade!
+    pause
+)
+if not exist "!unidade!" (
+    echo Unidade inválida ou não encontrada.
+    goto MEMO_FIM
+)
+if "%DEBUG_MODE%"=="1" (
+    echo [DEBUG] antes do calculo do espaço livre em !unidade!
+)
+for /f %%G in ('powershell -NoProfile -Command "$d = Get-CimInstance Win32_LogicalDisk | Where-Object { $_.DeviceID -eq '!unidade!' }; if ($d -and $d.FreeSpace) { [math]::Floor($d.FreeSpace / 1MB) } else { '0' }"') do set "livreMB=%%G"
+
+if "%DEBUG_MODE%"=="1" (
+    echo [DEBUG] livreMB calculado = !livreMB!
+    pause
+)
+set /a livreMB=!livreMB!+0
+set "tamanhoFinal=!recomendado!"
+
+if "%DEBUG_MODE%"=="1" (
+    echo [DEBUG] --- Fluxo de validacao ---
+    echo [DEBUG] livreMB = !livreMB!
+    echo [DEBUG] recomendado = !recomendado!
+    pause
+)
+
+REM ---- INÍCIO DO BLOCO CORRIGIDO SEM PARÊNTESES ----
+if !livreMB! GEQ !recomendado! (
+    echo Espaço suficiente. Usando !recomendado! MB na unidade !unidade!.
+    goto APLICA_PAGEFILE
+)
+
+echo A unidade !unidade! tem apenas !livreMB! MB livres.
+echo O valor máximo que cabe nesta unidade é !livreMB! MB.
+echo Pressione ENTER para aceitar !livreMB! MB ou digite um valor menor.
+set "tamanhoFinal="
+
+:VALIDA_TAMANHO
+if "%DEBUG_MODE%"=="1" (
+    echo [DEBUG] antes do prompt de tamanho.
+    echo [DEBUG] livreMB = !livreMB!
+    echo [DEBUG] recomendado = !recomendado!
+    pause
+)
+if "!tamanhoFinal!"=="" set /p tamanhoFinal=Digite o valor em MB (máximo !livreMB!):
+if "!tamanhoFinal!"=="" set "tamanhoFinal=!livreMB!"
+if "%DEBUG_MODE%"=="1" (
+    echo [DEBUG] valor digitado = !tamanhoFinal!
+    pause
+)
+echo(!tamanhoFinal! | findstr /r "^[0-9][0-9]*$" >nul
+if errorlevel 1 (
+    echo Valor inválido. Digite apenas números.
+    set "tamanhoFinal="
+    goto VALIDA_TAMANHO
+)
+set /a valorDigitado=!tamanhoFinal!+0
+if !valorDigitado! LEQ 0 (
+    echo Valor deve ser maior que zero.
+    set "tamanhoFinal="
+    goto VALIDA_TAMANHO
+)
+if !valorDigitado! GTR !livreMB! (
+    echo Valor informado (!tamanhoFinal! MB) maior que o espaço livre da unidade (!livreMB! MB).
+    set "tamanhoFinal="
+    goto VALIDA_TAMANHO
+)
+echo Usando !tamanhoFinal! MB na unidade !unidade!.
+
+:APLICA_PAGEFILE
 echo.
-echo Tentando ajuste automático da memória virtual para !recomendado!MB na unidade !unidade!...
+echo Tentando ajuste automático da memória virtual para !tamanhoFinal!MB na unidade !unidade!...
 set "pagefilePS=!unidade!\pagefile.sys"
-powershell -NoProfile -Command "Set-ItemProperty -Path 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management' -Name 'PagingFiles' -Value ('!pagefilePS! !recomendado! !recomendado!'); Set-ItemProperty -Path 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management' -Name 'AutomaticManagedPagefile' -Value 0; Write-Host 'Configuração aplicada. Reinicie o computador.'"
+reg add "HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management" /v "PagingFiles" /t REG_MULTI_SZ /d "!pagefilePS! !tamanhoFinal! !tamanhoFinal!" /f
+if errorlevel 1 (
+    echo ERRO: falha ao gravar o Pagefile no registro do Windows.
+    echo Verifique se o script foi executado como Administrador.
+    pause
+    goto MEMO_FIM
+)
+reg add "HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management" /v "AutomaticManagedPagefile" /t REG_DWORD /d 0 /f
+if errorlevel 1 (
+    echo ERRO: falha ao desativar o gerenciamento automatico do Pagefile.
+    pause
+    goto MEMO_FIM
+)
 echo.
 echo Ajuste automático concluído (se não houver erro acima).
 echo.
@@ -339,7 +414,9 @@ echo ATENÇÃO: Salve seu trabalho e feche todos os programas em funcionamento.
 echo O computador será reiniciado automaticamente em 30 segundos para aplicar as mudanças de memória virtual.
 echo Aproveite e verifique se o Resizeble BAR está ativado no seu sistema para melhorar a performance do jogo.
 echo Caso seu processador seja AMD x3D, certifique-se de que o AMD Smart Access Memory esteja habilitado na BIOS.
-pause
+echo.
+echo Pressione qualquer tecla para continuar para o reinício...
+pause >nul
 shutdown /r /t 30
 goto MEMO_FIM
 
@@ -360,10 +437,10 @@ echo     GERANDO RELATÓRIO DO SISTEMA
 echo ============================================
 echo.
 echo. > "%~dp0relatorio.txt" 2>&1
-echo "Gerando relatorio do sistema... %~dp0relatorio.txt"
+echo "Gerando relatório do sistema... %~dp0relatorio.txt"
 echo.
 systeminfo > "%~dp0relatorio.txt" 2>&1
-echo "Relatorio gerado: relatorio.txt envie para seu colega te ajudar!"
+echo "Relatório gerado: relatorio.txt envie para seu colega te ajudar!"
 echo.
 start /B "Relatorio" "%~dp0relatorio.txt" >nul 2>&1
 pause
